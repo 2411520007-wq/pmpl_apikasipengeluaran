@@ -53,15 +53,22 @@ class _HalamanUtamaState extends State<HalamanUtama> {
 
   int get _total => _daftar.fold(0, (jumlah, item) => jumlah + item.nominal);
 
-  void _tambahContoh() {
+  Future<void> _tambahPengeluaran() async {
+    final hasil = await Navigator.push<Pengeluaran>(
+      context,
+      MaterialPageRoute(builder: (context) => const HalamanTambahPengeluaran()),
+    );
+
+    if (!mounted || hasil == null) return;
+
     setState(() {
-      _daftar.add(
-        const Pengeluaran(
-          nama: 'Kopi',
-          kategori: 'Makan & Minum',
-          nominal: 15000,
-        ),
-      );
+      _daftar.add(hasil);
+    });
+  }
+
+  void _hapusPengeluaran(int index) {
+    setState(() {
+      _daftar.removeAt(index);
     });
   }
 
@@ -100,7 +107,17 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                       leading: const Icon(Icons.receipt_long),
                       title: Text(item.nama),
                       subtitle: Text(item.kategori),
-                      trailing: Text('Rp${item.nominal}'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('Rp${item.nominal}'),
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline),
+                            tooltip: 'Hapus',
+                            onPressed: () => _hapusPengeluaran(index),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -110,8 +127,154 @@ class _HalamanUtamaState extends State<HalamanUtama> {
         ),
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: _tambahContoh,
+        onPressed: _tambahPengeluaran,
         child: const Icon(Icons.add),
+      ),
+    );
+  }
+}
+
+class HalamanTambahPengeluaran extends StatefulWidget {
+  const HalamanTambahPengeluaran({super.key});
+
+  @override
+  State<HalamanTambahPengeluaran> createState() =>
+      _HalamanTambahPengeluaranState();
+}
+
+class _HalamanTambahPengeluaranState extends State<HalamanTambahPengeluaran> {
+  static const List<String> _kategoriList = [
+    'Makan & Minum',
+    'Transportasi',
+    'Tagihan',
+    'Lainnya',
+  ];
+
+  final _formKey = GlobalKey<FormState>();
+  final _namaCtrl = TextEditingController();
+  final _nominalCtrl = TextEditingController();
+  String _kategori = _kategoriList.first;
+
+  @override
+  void dispose() {
+    _namaCtrl.dispose();
+    _nominalCtrl.dispose();
+    super.dispose();
+  }
+
+  void _simpan() {
+    if (!_formKey.currentState!.validate()) return;
+
+    final nominal = int.tryParse(_nominalCtrl.text.trim());
+    if (nominal == null || nominal <= 0) return;
+
+    Navigator.pop(
+      context,
+      Pengeluaran(
+        nama: _namaCtrl.text.trim(),
+        kategori: _kategori,
+        nominal: nominal,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Tambah pengeluaran')),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _namaCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nama pengeluaran',
+                  hintText: 'mis. Parkir',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (nilai) {
+                  if (nilai == null || nilai.trim().isEmpty) {
+                    return 'Nama tidak boleh kosong';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: _kategori,
+                decoration: const InputDecoration(
+                  labelText: 'Kategori',
+                  border: OutlineInputBorder(),
+                ),
+                items:
+                    _kategoriList
+                        .map(
+                          (k) => DropdownMenuItem<String>(
+                            value: k,
+                            child: Text(k),
+                          ),
+                        )
+                        .toList(),
+                onChanged: (pilihan) {
+                  if (pilihan == null) return;
+                  setState(() {
+                    _kategori = pilihan;
+                  });
+                },
+              ),
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _nominalCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Nominal (Rp)',
+                  hintText: 'mis. 5000',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (nilai) {
+                  if (nilai == null || nilai.trim().isEmpty) {
+                    return 'Nominal tidak boleh kosong';
+                  }
+                  final angka = int.tryParse(nilai.trim());
+                  if (angka == null || angka <= 0) {
+                    return 'Nominal harus angka lebih dari 0';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: _simpan,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green.shade700,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  child: const Text('Simpan'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red.shade700,
+                    side: BorderSide(color: Colors.red.shade300),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  child: const Text('Batal'),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
