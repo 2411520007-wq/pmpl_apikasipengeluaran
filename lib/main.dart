@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   runApp(const AplikasiPengeluaran());
@@ -14,6 +17,20 @@ class Pengeluaran {
     required this.kategori,
     required this.nominal,
   });
+
+  Map<String, dynamic> toJson() => {
+    'nama': nama,
+    'kategori': kategori,
+    'nominal': nominal,
+  };
+
+  factory Pengeluaran.fromJson(Map<String, dynamic> json) {
+    return Pengeluaran(
+      nama: json['nama'] as String,
+      kategori: json['kategori'] as String,
+      nominal: json['nominal'] as int,
+    );
+  }
 }
 
 class AplikasiPengeluaran extends StatelessWidget {
@@ -37,21 +54,68 @@ class HalamanUtama extends StatefulWidget {
 }
 
 class _HalamanUtamaState extends State<HalamanUtama> {
-  final List<Pengeluaran> _daftar = [
-    const Pengeluaran(
-      nama: 'Nasi ayam',
-      kategori: 'Makan & Minum',
-      nominal: 20000,
-    ),
-    const Pengeluaran(nama: 'Bensin', kategori: 'Transportasi', nominal: 30000),
-    const Pengeluaran(
-      nama: 'Kuota internet',
-      kategori: 'Tagihan',
-      nominal: 50000,
-    ),
-  ];
+  static const String _kunciDaftar = 'daftar_pengeluaran';
+
+  List<Pengeluaran> _daftar = [];
+  bool _sedangMemuat = true;
 
   int get _total => _daftar.fold(0, (jumlah, item) => jumlah + item.nominal);
+
+  @override
+  void initState() {
+    super.initState();
+    _muatData();
+  }
+
+  Future<void> _muatData() async {
+    final prefs = await SharedPreferences.getInstance();
+    final teks = prefs.getString(_kunciDaftar);
+
+    List<Pengeluaran> awal;
+    final perluSeed = teks == null;
+
+    if (perluSeed) {
+      awal = const [
+        Pengeluaran(
+          nama: 'Nasi ayam',
+          kategori: 'Makan & Minum',
+          nominal: 20000,
+        ),
+        Pengeluaran(nama: 'Bensin', kategori: 'Transportasi', nominal: 30000),
+        Pengeluaran(
+          nama: 'Kuota internet',
+          kategori: 'Tagihan',
+          nominal: 50000,
+        ),
+      ];
+    } else {
+      try {
+        final decoded = jsonDecode(teks) as List<dynamic>;
+        awal =
+            decoded
+                .map((e) => Pengeluaran.fromJson(e as Map<String, dynamic>))
+                .toList();
+      } catch (_) {
+        awal = [];
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _daftar = awal;
+      _sedangMemuat = false;
+    });
+
+    if (perluSeed) {
+      await _simpanKePenyimpanan();
+    }
+  }
+
+  Future<void> _simpanKePenyimpanan() async {
+    final prefs = await SharedPreferences.getInstance();
+    final teks = jsonEncode(_daftar.map((item) => item.toJson()).toList());
+    await prefs.setString(_kunciDaftar, teks);
+  }
 
   Future<void> _tambahPengeluaran() async {
     final hasil = await Navigator.push<Pengeluaran>(
@@ -64,68 +128,130 @@ class _HalamanUtamaState extends State<HalamanUtama> {
     setState(() {
       _daftar.add(hasil);
     });
+
+    await _simpanKePenyimpanan();
   }
 
-  void _hapusPengeluaran(int index) {
+  Future<void> _hapusPengeluaran(int index) async {
     setState(() {
       _daftar.removeAt(index);
+    });
+
+    await _simpanKePenyimpanan();
+  }
+
+  Future<void> _resetPenyimpanan() async {
+    final konfirmasi = await showDialog<bool>(
+      context: context,
+      builder:
+          (dialogContext) => AlertDialog(
+            title: const Text('Reset penyimpanan?'),
+            content: const Text(
+              'Semua data pengeluaran tersimpan akan dihapus. '
+              'Saat aplikasi dibuka ulang atau di-hot restart, data awal akan dimuat kembali.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.red.shade700,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: const Text('Hapus'),
+              ),
+            ],
+          ),
+    );
+
+    if (konfirmasi != true) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kunciDaftar);
+
+    if (!mounted) return;
+    setState(() {
+      _daftar = [];
     });
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Catat Pengeluaran')),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Card(
-              child: Padding(
+      appBar: AppBar(
+        title: const Text('Catat Pengeluaran'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_sweep),
+            tooltip: 'Reset penyimpanan',
+            onPressed: _resetPenyimpanan,
+          ),
+        ],
+      ),
+      body:
+          _sedangMemuat
+              ? const Center(child: CircularProgressIndicator())
+              : Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text('Total pengeluaran'),
-                    Text(
-                      'Rp$_total',
-                      style: Theme.of(context).textTheme.headlineMedium,
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Total pengeluaran'),
+                            Text(
+                              'Rp$_total',
+                              style: Theme.of(context).textTheme.headlineMedium,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Expanded(
+                      child:
+                          _daftar.isEmpty
+                              ? const Center(
+                                child: Text('Belum ada pengeluaran'),
+                              )
+                              : ListView.builder(
+                                itemCount: _daftar.length,
+                                itemBuilder: (context, index) {
+                                  final item = _daftar[index];
+                                  return Card(
+                                    child: ListTile(
+                                      leading: const Icon(Icons.receipt_long),
+                                      title: Text(item.nama),
+                                      subtitle: Text(item.kategori),
+                                      trailing: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text('Rp${item.nominal}'),
+                                          IconButton(
+                                            icon: const Icon(
+                                              Icons.delete_outline,
+                                            ),
+                                            tooltip: 'Hapus',
+                                            onPressed:
+                                                () => _hapusPengeluaran(index),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
                     ),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Expanded(
-              child: ListView.builder(
-                itemCount: _daftar.length,
-                itemBuilder: (context, index) {
-                  final item = _daftar[index];
-                  return Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.receipt_long),
-                      title: Text(item.nama),
-                      subtitle: Text(item.kategori),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text('Rp${item.nominal}'),
-                          IconButton(
-                            icon: const Icon(Icons.delete_outline),
-                            tooltip: 'Hapus',
-                            onPressed: () => _hapusPengeluaran(index),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
       floatingActionButton: FloatingActionButton(
         onPressed: _tambahPengeluaran,
         child: const Icon(Icons.add),
